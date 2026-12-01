@@ -18,18 +18,37 @@ const stubRoutes: Route[] = routes.map((r) =>
 
 describe('normalizeNavOrder', () => {
   it('keeps a valid order', () => {
-    const order = ['settings', 'docker', 'machines', 'home-assistant', 'vulnerabilities', 'repositories'];
-    expect(normalizeNavOrder(order)).toEqual(order);
-  });
-
-  it('drops unknown and repeated pages and appends missing ones in default order', () => {
-    expect(normalizeNavOrder(['docker', 'nope', 'docker', 'settings'])).toEqual([
-      'docker',
+    const order = [
       'settings',
-      'repositories',
+      'docker',
       'machines',
       'home-assistant',
       'vulnerabilities',
+      'repositories',
+    ];
+    expect(normalizeNavOrder(order)).toEqual(order);
+  });
+
+  it('drops unknown and repeated pages and puts missing ones at their default place', () => {
+    expect(normalizeNavOrder(['docker', 'nope', 'docker', 'settings'])).toEqual([
+      'repositories',
+      'machines',
+      'docker',
+      'home-assistant',
+      'vulnerabilities',
+      'settings',
+    ]);
+  });
+
+  it('puts a page added in a newer version after its default neighbour, so Settings stays last', () => {
+    const saved = ['docker', 'repositories', 'vulnerabilities', 'machines', 'settings'];
+    expect(normalizeNavOrder(saved)).toEqual([
+      'docker',
+      'home-assistant',
+      'repositories',
+      'vulnerabilities',
+      'machines',
+      'settings',
     ]);
   });
 
@@ -41,7 +60,9 @@ describe('normalizeNavOrder', () => {
 
 describe('normalizeHiddenPages', () => {
   it('keeps known pages once and never Settings', () => {
-    expect(normalizeHiddenPages(['machines', 'nope', 'machines', 'settings'])).toEqual(['machines']);
+    expect(normalizeHiddenPages(['machines', 'nope', 'machines', 'settings'])).toEqual([
+      'machines',
+    ]);
     expect(normalizeHiddenPages('machines')).toEqual([]);
   });
 });
@@ -79,18 +100,38 @@ describe('NavigationService', () => {
     navigation.toggleHidden('machines');
     navigation.toggleHidden('settings');
     TestBed.tick();
-    expect(navigation.visiblePages().map((p) => p.id)).toEqual(['docker', 'home-assistant', 'vulnerabilities', 'settings']);
+    expect(navigation.visiblePages().map((p) => p.id)).toEqual([
+      'docker',
+      'home-assistant',
+      'vulnerabilities',
+      'settings',
+    ]);
     // Still in the order, so it keeps its place when shown again.
     expect(navigation.pages()).toHaveLength(6);
     expect(navigation.home()).toBe('docker');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}').hiddenPages).toEqual(['repositories', 'machines']);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}').hiddenPages).toEqual([
+      'repositories',
+      'machines',
+    ]);
 
     navigation.toggleHidden('repositories');
     expect(navigation.home()).toBe('repositories');
   });
 
   it('restores a saved order', () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ navOrder: ['vulnerabilities'] }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        navOrder: [
+          'vulnerabilities',
+          'repositories',
+          'machines',
+          'docker',
+          'home-assistant',
+          'settings',
+        ],
+      }),
+    );
     expect(TestBed.inject(PreferencesService).navOrder()[0]).toBe('vulnerabilities');
     expect(TestBed.inject(NavigationService).home()).toBe('vulnerabilities');
   });
