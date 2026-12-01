@@ -92,6 +92,12 @@ By default updates are **only read**. With **Install updates from ReleaseWatcher
   itself; the **Restart** button of the connection does it when you ask for it and waits until Home Assistant answers
   again.
 - Only what Home Assistant reports as an update can be installed – never a downgrade, e.g. from a newer pre-release.
+- **Check in Home Assistant** – a watched repository can have a newer release than Home Assistant has reported yet (it
+  checks on its own schedule). The button asks it to look now: marketplace and HACS entries are refreshed there (like
+  *Update information*), any other entity through `homeassistant.update_entity`. Then the connection is read again, and
+  the update can be installed. **Check now** and the scheduled check do the same first for every component whose
+  watched repository is ahead (at most 10 per check). Refreshing marketplace entries is admin-only, so both work with
+  installing switched on only.
 - When an installation fails, the reason stays next to the component until the next one works.
 
 > Home Assistant lets only administrators install updates and restart it. Reading works with any user, but for
