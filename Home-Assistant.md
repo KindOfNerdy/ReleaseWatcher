@@ -109,6 +109,14 @@ By default updates are **only read**. With **Install updates from ReleaseWatcher
   watched repository is ahead (at most 10 per check). Refreshing marketplace entries is admin-only, so both work with
   installing switched on only.
 - When an installation fails, the reason stays next to the component until the next one works.
+- **Update** in the page header installs several at once: it ticks every update that can be installed, you untick what
+  you don't want and choose **Backup first**. They are installed one after another per connection, Home Assistant
+  Core last (it restarts); the **operating system** is left out because it restarts the machine – install it on its
+  own. The run stops when Home Assistant refuses for lack of administrator rights, and the connection shows what is
+  being installed and how many follow.
+- **Restart needed** – after installing an integration or card that loads only at startup, the marketplace (and HACS)
+  file a repair issue `restart_required`. Every check reads the repair issues (ignored ones don't count), and the
+  connection shows *Restart needed* with their names; after **Update** the restart is offered once.
 
 > Home Assistant lets only administrators install updates and restart it. Reading works with any user, but for
 > installing and restarting the token must belong to a user **with** administrator rights.
