@@ -36,24 +36,34 @@ an update (its state is `on` – a newer pre-release or a skipped version is no 
 | `release_url` is a GitHub repository or one of its releases (`https://github.com/owner/name/releases/tag/v1.2.3`) | `owner/name` |
 | `release_url` is a release on Gitea/Forgejo or GitLab (`https://codeberg.org/owner/name/releases/tag/v1.2.3`) | `host/owner/name` |
 | Home Assistant Core | `home-assistant/core` |
+| Add-on (no `release_url`) | its project URL from the Supervisor, when that is a repository of its own; if it only names a website, the repository of its add-on store – unless the store points to another project too |
+
+Add-ons are read through the Supervisor (`supervisor/api` over the WebSocket API, admin-only): their update entity has
+the unique id `<slug>_version_latest`. Without a Supervisor (Container and Core installations) or without
+administrator rights the other components are read as before. An add-on that names no repository of its own is kept
+with **no repository** and can be linked by hand (see below).
 
 Left out:
 
 - entities without a link – mostly device firmware,
 - entities Home Assistant only announces and cannot install – integrations that report the version of a server running
   elsewhere (Immich, ntfy, Uptime Kuma …); watch that server's repository with its own installed version instead,
-- links to a file in a repository – blueprints and add-ons from a collection repository (their version is not a
-  release of that repository),
+- links to a file in a repository – blueprints and folders in a collection repository (their version is not a
+  release of that repository; such an add-on shows **no repository**),
 - release notes pages and gists.
 
 ## Repository link
 
-A component belongs to the repository its update entity names – there is nothing to set:
+A component belongs to the repository its update entity names – usually there is nothing to set:
 
 - When that repository is **watched**, the component is linked to it. It shows *Update available* for newer releases
   of the repository, and its installed version counts for the repository's [[Vulnerabilities]].
 - When it is not watched yet, **Watch** adds it to the watch list. Nothing is added on its own – use the filter
   **Not watched** to go through the suggestions.
+- **Linking by hand:** choose any component under *Installed version from* in a watched repository's settings – e.g. an
+  add-on with **no repository**, or one whose entity names the wrong project (Music Assistant: `music-assistant/server`).
+  The choice is kept for that entity across checks; choosing the component in the repository it names itself drops it
+  again.
 
 ### Installed version of the repository
 
