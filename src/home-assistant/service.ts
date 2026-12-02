@@ -4,6 +4,7 @@ import { errorMessage } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { appUpdateAvailable } from '../proxmox/domain.ts';
 import { type FetchLike, HomeAssistantApi, HomeAssistantApiError } from '../proxmox/home-assistant-api.ts';
+import { refreshRepositoryEntity, type SocketFactory } from './websocket.ts';
 import {
   componentsFromStates,
   CORE_ENTITY_ID,
@@ -20,6 +21,8 @@ export interface HomeAssistantServiceDeps {
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** `fetch` for the Home Assistant API (tests pass a fake). */
   fetch?: FetchLike;
+  /** WebSocket to Home Assistant (tests pass a fake); defaults to the global `WebSocket`. */
+  socket?: SocketFactory;
   /** Watched repositories with what components are compared with (latest release, icon). */
   repositories?: () => readonly RepositoryLink[];
   /** A component names a watched repository and reports a version it can be compared by (`MachineApps.adopt`). */
@@ -45,8 +48,13 @@ export class ConnectionBusyError extends Error {
 /** Shown when Home Assistant refuses `update.install`: only administrators may install updates there. */
 export const ADMIN_NEEDED_MESSAGE =
   'Home Assistant refused to install the update – installing needs the access token of a user with administrator rights.';
+export const ADMIN_NEEDED_REFRESH_MESSAGE =
+  'Home Assistant refused to check for updates – the marketplace allows that to users with administrator rights only.';
 export const ADMIN_NEEDED_RESTART_MESSAGE =
   'Home Assistant refused to restart – that needs the access token of a user with administrator rights.';
+
+/** Components a check asks Home Assistant about at most (each refresh makes Home Assistant ask GitHub). */
+const MAX_ASKED_PER_CHECK = 10;
 
 /** Home Assistant may take this long to answer again after a restart. */
 const RESTART_TIMEOUT_MS = 10 * 60_000;
@@ -118,12 +126,15 @@ export class HomeAssistantService {
     return componentsFromStates(await api.states());
   }
 
-  /** Starts a check of the connection in the background (see {@link check}). */
-  startCheck(connection: HomeAssistantConnection): void {
+  /**
+   * Starts a check of the connection in the background (see {@link check}); `askFirst` for "Check now" (see
+   * {@link askForNewReleases}).
+   */
+  startCheck(connection: HomeAssistantConnection, askFirst = false): void {
     if (this.busy.has(connection.id)) {
       throw new ConnectionBusyError();
     }
-    const run = this.check(connection)
+    const run = (askFirst ? this.askForNewReleases(connection) : Promise.resolve()).then(() => this.check(connection))
       .catch((err: unknown) => this.deps.log.error({ err, connection: connection.name }, 'Home Assistant check failed'))
       .finally(() => this.busy.delete(connection.id));
     this.busy.set(connection.id, run);
@@ -237,6 +248,34 @@ export class HomeAssistantService {
   }
 
   /**
+   * Asks Home Assistant to look for a new version of one component now, then reads the connection again – for a watched
+   * repository with a newer release Home Assistant has not seen yet. An entry of the marketplace (or HACS) is refreshed
+   * there (its *Update information*, admin only); any other entity through `homeassistant.update_entity`. Installs nothing.
+   */
+  async refresh(connection: HomeAssistantConnection, component: HomeAssistantComponent): Promise<void> {
+    if (!connection.installEnabled) {
+      throw new InstallBlockedError('Installing from ReleaseWatcher is switched off for this connection – check for updates in Home Assistant.');
+    }
+    if (this.busy.has(connection.id)) {
+      throw new ConnectionBusyError();
+    }
+    let done!: () => void;
+    this.busy.set(connection.id, new Promise<void>((resolve) => (done = resolve)));
+    try {
+      await this.askToLook(connection, component.entityId);
+    } catch (error) {
+      if (error instanceof HomeAssistantApiError && error.unauthorized) {
+        throw new HomeAssistantApiError(ADMIN_NEEDED_REFRESH_MESSAGE);
+      }
+      throw error;
+    } finally {
+      this.busy.delete(connection.id);
+      done();
+    }
+    await this.check(connection);
+  }
+
+  /**
    * Restarts Home Assistant in the background (`homeassistant.restart`, e.g. to load an updated custom integration),
    * waits until it answers again and reads the connection. Only with installing switched on for the connection.
    */
@@ -292,13 +331,44 @@ export class HomeAssistantService {
     }
   }
 
-  /** Scheduled run: every enabled connection. */
+  /** Scheduled run and "Check now" for all: every enabled connection, asking about new releases first. */
   async checkAll(signal?: AbortSignal): Promise<void> {
     for (const connection of this.deps.store.listConnections()) {
       if (signal?.aborted) return;
       if (connection.isEnabled && !this.busy.has(connection.id)) {
+        await this.askForNewReleases(connection);
         await this.check(connection);
       }
+    }
+  }
+
+  /**
+   * Before a check: asks Home Assistant to look for the new version of the components whose watched repository has a
+   * newer release than Home Assistant reports (see {@link refresh}), so the check finds it to install. Only with
+   * installing switched on (refreshing marketplace entries is admin-only), at most {@link MAX_ASKED_PER_CHECK} per check.
+   * Never fails the check.
+   */
+  private async askForNewReleases(connection: HomeAssistantConnection): Promise<void> {
+    if (!connection.installEnabled) return;
+    const stale = this.describe(this.deps.store.listComponents(connection.id))
+      .filter((c) => c.updateAvailable === true && !c.homeAssistantUpdate)
+      .slice(0, MAX_ASKED_PER_CHECK);
+    for (const component of stale) {
+      try {
+        await this.askToLook(connection, component.entityId);
+      } catch (error) {
+        this.deps.log.warn({ connection: connection.name, component: component.name, error: errorMessage(error) }, 'Asking Home Assistant about a new release failed');
+        if (error instanceof HomeAssistantApiError && error.unauthorized) return;
+      }
+    }
+  }
+
+  /** Marketplace (or HACS) entries are refreshed there, any other entity through `homeassistant.update_entity`. */
+  private async askToLook(connection: HomeAssistantConnection, entityId: string): Promise<void> {
+    const timeoutMs = 120_000;
+    const viaStore = await refreshRepositoryEntity(connection, entityId, { timeoutMs, ...(this.deps.socket ? { socket: this.deps.socket } : {}) });
+    if (!viaStore) {
+      await new HomeAssistantApi(connection, this.deps.fetch).updateEntity(entityId, timeoutMs);
     }
   }
 
