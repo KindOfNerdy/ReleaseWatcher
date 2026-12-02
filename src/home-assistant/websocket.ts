@@ -3,6 +3,7 @@
  * marketplace repository. One connection per call sequence: authenticate, send the commands in order, close.
  */
 import { HomeAssistantApiError } from '../proxmox/home-assistant-api.ts';
+import { isWebsite } from './domain.ts';
 
 /** The part of a WebSocket the client uses (tests pass a fake). */
 export interface SocketLike {
@@ -92,6 +93,69 @@ export function runCommands(
       }
     };
   });
+}
+
+/**
+ * Where the add-ons say their project is (entity id of their update entity → URLs to try in order), as the Supervisor
+ * knows them – add-on update entities name no release. First the add-on's own URL; when that is only a website, also
+ * the repository of its add-on store, unless the store too points elsewhere (another project's repository). An add-on
+ * without any URL maps to an empty list. Empty without a Supervisor (Container and Core installations) or when the token
+ * may not ask (the Supervisor API is for administrators only); this never fails a check.
+ */
+export async function addonProjectUrls(
+  connection: { url: string; token: string },
+  options: { timeoutMs: number; socket?: SocketFactory },
+): Promise<Map<string, string[]>> {
+  let registry: { entity_id?: unknown; platform?: unknown; unique_id?: unknown }[] = [];
+  let addons: { slug?: unknown; url?: unknown; repository?: unknown }[] = [];
+  try {
+    const result = await runCommands(
+      connection,
+      { type: 'config/entity_registry/list' },
+      (value, index) => {
+        if (index === 1) {
+          registry = Array.isArray(value) ? value : [];
+          return { type: 'supervisor/api', endpoint: '/addons', method: 'get' };
+        }
+        if (index === 2) {
+          addons = ((value ?? {}) as { addons?: typeof addons }).addons ?? [];
+          return { type: 'supervisor/api', endpoint: '/store/repositories', method: 'get' };
+        }
+        return null;
+      },
+      options,
+    );
+    // The unique id of an add-on's update entity is `<slug>_version_latest` – shared with its "latest version" sensor.
+    const bySlug = new Map<string, string>();
+    for (const entry of registry) {
+      const id = typeof entry.unique_id === 'string' ? entry.unique_id : '';
+      if (entry.platform === 'hassio' && typeof entry.entity_id === 'string' && entry.entity_id.startsWith('update.') && id.endsWith('_version_latest')) {
+        bySlug.set(id.slice(0, -'_version_latest'.length), entry.entity_id);
+      }
+    }
+    const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+    const stores = new Map<string, { source: string | null; url: string | null }>();
+    for (const store of Array.isArray(result) ? (result as { slug?: unknown; source?: unknown; url?: unknown }[]) : []) {
+      const slug = text(store.slug);
+      if (slug) stores.set(slug, { source: text(store.source), url: text(store.url) });
+    }
+    const urls = new Map<string, string[]>();
+    for (const addon of addons) {
+      const entityId = typeof addon.slug === 'string' ? bySlug.get(addon.slug) : undefined;
+      if (!entityId) continue;
+      // Some add-ons list several addresses, separated by spaces.
+      const own = text(addon.url)?.split(/\s+/) ?? [];
+      const store = stores.get(text(addon.repository) ?? '');
+      const candidates = [...own];
+      if (own.length > 0 && own.every(isWebsite) && store?.source && (!store.url || isWebsite(store.url))) {
+        candidates.push(store.source);
+      }
+      urls.set(entityId, candidates);
+    }
+    return urls;
+  } catch {
+    return new Map();
+  }
 }
 
 /**

@@ -4,7 +4,7 @@ import { errorMessage } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { appUpdateAvailable } from '../proxmox/domain.ts';
 import { type FetchLike, HomeAssistantApi, HomeAssistantApiError } from '../proxmox/home-assistant-api.ts';
-import { refreshRepositoryEntity, type SocketFactory } from './websocket.ts';
+import { addonProjectUrls, refreshRepositoryEntity, type SocketFactory } from './websocket.ts';
 import {
   componentsFromStates,
   CORE_ENTITY_ID,
@@ -67,8 +67,8 @@ export class InstallBlockedError extends Error {
 }
 
 /** What the API shows of a component. */
-export interface HomeAssistantComponentView extends Omit<HomeAssistantComponent, 'repository' | 'repositoryId'> {
-  /** Repository the entity names, lower-case (`owner/name`, or `host/owner/name` outside GitHub). */
+export interface HomeAssistantComponentView extends Omit<HomeAssistantComponent, 'repository' | 'repositoryId' | 'detectedRepository'> {
+  /** Repository of the component, lower-case (`owner/name`, or `host/owner/name` outside GitHub); empty = none. */
   repositoryName: string;
   /** False for a commit hash (a repository without releases): shown, but not compared with releases. */
   versionComparable: boolean;
@@ -123,7 +123,9 @@ export class HomeAssistantService {
     if (!(await api.isRunning())) {
       throw new HomeAssistantApiError(STARTING_MESSAGE);
     }
-    return componentsFromStates(await api.states());
+    const states = await api.states();
+    const projectUrls = await addonProjectUrls(connection, { timeoutMs: 30_000, ...(this.deps.socket ? { socket: this.deps.socket } : {}) });
+    return componentsFromStates(states, projectUrls);
   }
 
   /**
@@ -397,7 +399,7 @@ export class HomeAssistantService {
       const pending = c.hasUpdate;
       const repo = c.repositoryId === null ? undefined : byId.get(c.repositoryId);
       const comparable = isComparableVersion(c.installedVersion);
-      const { repository: repositoryName, repositoryId: _linked, ...rest } = c;
+      const { repository: repositoryName, repositoryId: _linked, detectedRepository: _detected, ...rest } = c;
       return {
         ...rest,
         repositoryName,
@@ -408,7 +410,7 @@ export class HomeAssistantService {
         repository: repo
           ? { id: repo.id, fullName: fullName(repo), url: repositoryUrl(repo), latestVersion: repo.lastSeenTag, iconUrls: iconUrls(repo.icon) }
           : null,
-        suggestedRepository: c.repositoryId === null ? c.repository : null,
+        suggestedRepository: c.repositoryId === null && c.repository ? c.repository : null,
         updateAvailable: repo && comparable ? appUpdateAvailable({ installedVersion: c.installedVersion, latestVersion: repo.lastSeenTag }) : null,
       };
     });
