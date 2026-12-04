@@ -105,13 +105,12 @@
             } @else if (navigation.isHidden(page.id)) {
               <span class="badge">Hidden</span>
             }
-            @if (page.id !== 'settings') {
+            @if (navigation.canHide(page.id)) {
               <button
                 type="button"
                 class="icon-btn visibility"
                 [attr.aria-label]="(navigation.isHidden(page.id) ? 'Show ' : 'Hide ') + page.label"
                 [title]="navigation.isHidden(page.id) ? 'Show in the sidebar' : 'Hide from the sidebar'"
-                [attr.aria-pressed]="navigation.isHidden(page.id)"
                 (click)="navigation.toggleHidden(page.id)"
               >
                 <app-icon [name]="navigation.isHidden(page.id) ? 'eyeOff' : 'eye'" [size]="16" />

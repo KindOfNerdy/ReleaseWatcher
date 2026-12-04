@@ -76,7 +76,7 @@ describe('AppearancePanel', () => {
     toggle('Hide Machines').click();
     await settle(fixture);
     expect(navigation.isHidden('machines')).toBe(true);
-    expect(toggle('Show Machines').getAttribute('aria-pressed')).toBe('true');
+    expect(toggle('Hide Machines')).toBeNull();
     expect(toggle('Show Machines').closest('li')!.textContent).toContain('Hidden');
 
     toggle('Show Machines').click();

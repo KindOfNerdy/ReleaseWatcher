@@ -33,13 +33,18 @@ export class NavigationService {
     this.preferences.navOrder.set(order);
   }
 
+  /** Whether a page may be hidden (all but Settings). */
+  canHide(id: NavPageId): boolean {
+    return id !== ALWAYS_SHOWN;
+  }
+
   isHidden(id: NavPageId): boolean {
     return this.preferences.hiddenPages().includes(id);
   }
 
   /** Hides a page from the sidebar or shows it again (Settings always stays). */
   toggleHidden(id: NavPageId): void {
-    if (id === ALWAYS_SHOWN) return;
+    if (!this.canHide(id)) return;
     this.preferences.hiddenPages.update((hidden) =>
       hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id],
     );
