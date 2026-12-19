@@ -66,7 +66,9 @@ repository's [[Vulnerabilities]].
 
 - Containers are grouped by compose project (`com.docker.compose.project`).
 - **Ignore** a container in the UI or with the label `releasewatcher.ignore=true`.
-- Ignored and hand-linked containers keep their setting when they are re-created.
+- Ignored and hand-linked containers keep their setting when they are re-created. So does a container a repository
+  reads its installed version from: if a check runs while it is gone (e.g. during `docker compose up`), the repository
+  shows *not found by the last check* and follows the container again once it is back.
 
 Example labels:
 
