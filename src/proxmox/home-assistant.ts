@@ -11,6 +11,8 @@
  *   15 minutes; with a long-lived access token they are read live from the REST API. Installing them needs the token.
  */
 
+import { isRecord } from '../json.ts';
+
 /** Where an update comes from. */
 export const HA_UPDATE_SOURCES = ['core', 'os', 'supervisor', 'app', 'entity'] as const;
 export type HomeAssistantUpdateSource = (typeof HA_UPDATE_SOURCES)[number];
@@ -77,7 +79,8 @@ export interface UpdateEntity {
 const FEATURE_INSTALL = 1;
 
 /** Reads the install feature; unknown features count as installable (Home Assistant decides when installing). */
-const supportsInstall = (features: unknown): boolean => typeof features !== 'number' || (features & FEATURE_INSTALL) !== 0;
+const supportsInstall = (features: unknown): boolean =>
+  typeof features !== 'number' || (features & FEATURE_INSTALL) !== 0;
 
 /** Output of {@link HA_CHECK_SCRIPT}; `null` when the guest is not Home Assistant OS. */
 export interface HomeAssistantProbe {
@@ -148,7 +151,7 @@ export function parseUpdateEntities(value: unknown): UpdateEntity[] | null {
     return null;
   }
   return value
-    .filter((e): e is Record<string, unknown> => typeof e === 'object' && e !== null && typeof e['id'] === 'string')
+    .filter((e: unknown): e is Record<string, unknown> => isRecord(e) && typeof e['id'] === 'string')
     .map((e) => ({
       id: e['id'] as string,
       name: str(e['name']),
@@ -273,10 +276,9 @@ export function updateEntitiesFromStates(states: unknown): UpdateEntity[] {
     if (!id?.startsWith('update.') || state['state'] !== 'on') {
       continue;
     }
-    const attributes = (typeof state['attributes'] === 'object' && state['attributes'] !== null ? state['attributes'] : {}) as Record<
-      string,
-      unknown
-    >;
+    const attributes = (
+      typeof state['attributes'] === 'object' && state['attributes'] !== null ? state['attributes'] : {}
+    ) as Record<string, unknown>;
     result.push({
       id,
       name: str(attributes['title']) ?? str(attributes['friendly_name']),
@@ -306,7 +308,10 @@ export const INSTALL_DISABLED_MESSAGE =
  * machine (check-only); the operating system reboots the virtual machine (and with it the guest agent connection), so
  * it is installed from Home Assistant itself; update entities need the API token.
  */
-export function installBlocker(update: Pick<HomeAssistantUpdate, 'source' | 'installable'>, context: InstallContext): string | null {
+export function installBlocker(
+  update: Pick<HomeAssistantUpdate, 'source' | 'installable'>,
+  context: InstallContext,
+): string | null {
   if (!context.enabled) {
     return INSTALL_DISABLED_MESSAGE;
   }

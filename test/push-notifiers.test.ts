@@ -62,14 +62,17 @@ describe('simple messages', () => {
     const body = renderBody(message, PLAIN_TEXT, 1000);
     assert.match(body, /Installed: v1\.1\.0 → v1\.2\.0/);
     assert.match(body, /- faster & better/);
-    assert.ok(body.endsWith(message.url!));
+    assert.ok(body.endsWith(message.url));
   });
 
   it('escapes HTML for Telegram but keeps release notes as Markdown for Markdown channels', () => {
     const message = buildMessage([{ type: 'release', release: sample }]);
     const html = renderBody(message, TELEGRAM_HTML, 1000);
     assert.match(html, /faster &amp; better/);
-    assert.match(html, /<a href="https:\/\/github\.com\/immich-app\/immich\/releases\/tag\/v1\.2\.0">Open release<\/a>/);
+    assert.match(
+      html,
+      /<a href="https:\/\/github\.com\/immich-app\/immich\/releases\/tag\/v1\.2\.0">Open release<\/a>/,
+    );
     assert.match(renderBody(message, MARKDOWN, 1000), /## Changes/);
   });
 
@@ -85,8 +88,31 @@ describe('simple messages', () => {
   it('builds a digest with linked lines and a high priority for failed updates', () => {
     const message = buildMessage([
       { type: 'release', release: sample },
-      { type: 'update-result', result: { vmid: 105, targetKind: 'lxc', containerName: 'nextcloud', kind: 'packages-upgrade', appName: null, succeeded: false, detail: null } },
-      { type: 'docker-updates', docker: { images: [{ image: 'nginx:1.27', installedVersion: '1.27.2', latestVersion: '1.27.3', containers: [{ name: 'web', source: 'NAS' }] }] } },
+      {
+        type: 'update-result',
+        result: {
+          vmid: 105,
+          targetKind: 'lxc',
+          containerName: 'nextcloud',
+          kind: 'packages-upgrade',
+          appName: null,
+          succeeded: false,
+          detail: null,
+        },
+      },
+      {
+        type: 'docker-updates',
+        docker: {
+          images: [
+            {
+              image: 'nginx:1.27',
+              installedVersion: '1.27.2',
+              latestVersion: '1.27.3',
+              containers: [{ name: 'web', source: 'NAS' }],
+            },
+          ],
+        },
+      },
     ]);
     assert.equal(message.title, 'ReleaseWatcher: 1 new release, 1 new Docker image, 1 update failed');
     assert.equal(message.priority, 'high');
@@ -104,7 +130,7 @@ describe('push channels', () => {
     await notifier.notify(sample);
     assert.equal(requests[0]?.url, 'https://ntfy.example.com/');
     assert.equal(requests[0]?.headers['authorization'], 'Bearer tk_abc');
-    const body = JSON.parse(requests[0]!.body);
+    const body = JSON.parse(requests[0].body);
     assert.equal(body.topic, 'rw');
     assert.equal(body.markdown, true);
     assert.equal(body.click, sample.release.htmlUrl);
@@ -117,7 +143,7 @@ describe('push channels', () => {
     await new GotifyNotifier({ serverUrl: 'https://gotify.example.com/', token: 'Axyz', fetch }).notify(sample);
     assert.equal(requests[0]?.url, 'https://gotify.example.com/message');
     assert.equal(requests[0]?.headers['x-gotify-key'], 'Axyz');
-    assert.equal(JSON.parse(requests[0]!.body).extras['client::display'].contentType, 'text/markdown');
+    assert.equal(JSON.parse(requests[0].body).extras['client::display'].contentType, 'text/markdown');
   });
 
   it('sends to Gotify again without emoji when its MySQL table cannot store them', async () => {
@@ -125,7 +151,10 @@ describe('push channels', () => {
     const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
       bodies.push(String(init?.body));
       return bodies.length === 1
-        ? new Response(`{"errorDescription":"Error 1366 (22007): Incorrect string value: '\\\\xF0\\\\x9F\\\\x8E\\\\x89'"}`, { status: 500 })
+        ? new Response(
+            `{"errorDescription":"Error 1366 (22007): Incorrect string value: '\\\\xF0\\\\x9F\\\\x8E\\\\x89'"}`,
+            { status: 500 },
+          )
         : new Response('{}');
     }) as typeof fetch;
     const party = { ...sample, release: { ...sample.release, name: 'Party 🎉', body: '🚀 Features\n- ❤️ faster 👨‍👩‍👧' } };
@@ -150,7 +179,7 @@ describe('push channels', () => {
     await new TelegramNotifier({ botToken: '123:abc', chatId: '-100', fetch }).notify(sample);
     assert.equal(requests.length, 2);
     assert.equal(requests[1]?.url, 'https://api.telegram.org/bot123:abc/sendMessage');
-    const body = JSON.parse(requests[1]!.body);
+    const body = JSON.parse(requests[1].body);
     assert.equal(body.parse_mode, 'HTML');
     assert.match(body.text, /^<b>immich-app\/immich v1\.2\.0 – Big &lt;release&gt;<\/b>/);
   });
@@ -166,7 +195,7 @@ describe('push channels', () => {
     const { fetch, requests } = fakeFetch();
     await new PushoverNotifier({ userKey: 'u'.repeat(30), appToken: 'a'.repeat(30), fetch }).notify(sample);
     assert.equal(requests[0]?.url, 'https://api.pushover.net/1/messages.json');
-    const form = new URLSearchParams(requests[0]!.body);
+    const form = new URLSearchParams(requests[0].body);
     assert.equal(form.get('html'), '1');
     assert.equal(form.get('url'), sample.release.htmlUrl);
     assert.equal(form.get('url_title'), 'Open release');
@@ -175,7 +204,10 @@ describe('push channels', () => {
 
   it('posts the events as JSON to a generic webhook', async () => {
     const { fetch, requests } = fakeFetch();
-    await new WebhookNotifier({ url: 'https://n8n.example.com/webhook/x', fetch }).notifyDigest([{ type: 'release', release: sample }, containerEvent]);
+    await new WebhookNotifier({ url: 'https://n8n.example.com/webhook/x', fetch }).notifyDigest([
+      { type: 'release', release: sample },
+      containerEvent,
+    ]);
     const body = JSON.parse(requests[0]!.body);
     assert.equal(body.source, 'releasewatcher');
     assert.equal(body.type, 'digest');

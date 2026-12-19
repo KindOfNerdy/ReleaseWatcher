@@ -121,7 +121,7 @@ export function extractVersion(body: string, field: string | null): string {
       throw new InstalledVersionError(`Response is not JSON, so field "${field}" can't be read.`);
     }
     const value = getPath(json, field);
-    if (value === undefined || value === null || typeof value === 'object') {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       throw new InstalledVersionError(`Field "${field}" was not found in the response.`);
     }
     return String(value).trim();
@@ -151,7 +151,11 @@ function getPath(value: unknown, path: string): unknown {
   return path
     .split('.')
     .filter(Boolean)
-    .reduce<unknown>((current, key) => (current && typeof current === 'object' ? (current as Record<string, unknown>)[key] : undefined), value);
+    .reduce<unknown>(
+      (current, key) =>
+        current && typeof current === 'object' ? (current as Record<string, unknown>)[key] : undefined,
+      value,
+    );
 }
 
 /** Custom request header (e.g. Authorization) sent to the installed-version URL. */
